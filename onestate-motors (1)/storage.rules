@@ -1,0 +1,53 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Global Safety Net: Default-deny catch-all
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() &&
+             request.auth.token.email is string &&
+             request.auth.token.email.lower() in [
+               'lucasrgjunior@gmail.com',
+               'lucas.junior@dpsp.com.br'
+             ];
+    }
+
+    function isValidListingImage() {
+      return request.resource != null &&
+             request.resource.size > 0 &&
+             request.resource.size <= 5 * 1024 * 1024 &&
+             request.resource.contentType in ['image/jpeg', 'image/png', 'image/webp'];
+    }
+
+    // Uploads de anúncios confinados exclusivamente ao diretório do próprio usuário
+    match /listings/{userId}/{fileName} {
+      // Leitura permitida apenas para usuários autenticados na plataforma
+      allow read: if isSignedIn();
+
+      // Upload restrito ao dono autenticado e verificado, apenas JPG/PNG/WebP <= 5MB
+      // Bloqueia .svg, .html, .js, .exe e qualquer nome fora do padrão seguro
+      allow create: if isVerifiedUser() &&
+                       request.auth.uid == userId &&
+                       fileName.matches('^car_[a-f0-9]{16}_(car|document)\\.(jpg|png|webp)$') &&
+                       isValidListingImage();
+
+      // Imutável após upload para preservar integridade do documento verificado
+      allow update: if false;
+
+      // Exclusão permitida ao próprio dono ou ao admin único do sistema
+      allow delete: if isVerifiedUser() && (request.auth.uid == userId || isAdmin());
+    }
+  }
+}
