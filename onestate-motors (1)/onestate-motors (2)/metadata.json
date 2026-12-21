@@ -1,0 +1,6 @@
+{
+  "name": "OneState Motors",
+  "description": "Marketplace de veículos para o OneState RP com anúncios verificados por documento, preços em KK e PX e negociação direta no WhatsApp.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
