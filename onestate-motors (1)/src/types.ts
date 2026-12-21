@@ -1,3 +1,5 @@
+import type { CityName, ListingCategory } from './config';
+
 export type AuthMode = 'firebase' | 'memory-demo';
 
 export interface UserSession {
@@ -26,11 +28,15 @@ export interface VehicleListing {
   id: string;
   ownerId: string;
   ownerName: string;
+  /** Cidade do servidor onde o item está à venda (anúncios antigos assumem 'Barry') */
+  city: CityName;
+  /** Categoria do anúncio: carros, armas ou empresas (anúncios antigos assumem 'carros') */
+  category: ListingCategory;
   modelName: string;
   details: string;
-  /** Lista de 1 a 3 fotos do anúncio (a primeira é a foto de capa) */
+  /** Lista de fotos do anúncio (novos anúncios têm 1 foto; legados podem ter até 3) */
   photos: string[];
-  /** Foto de capa (equivalente a photos[0]) */
+  /** Foto principal (equivalente a photos[0]) */
   carPhotoUrl: string;
   /** Foto secundária legada (se houver) */
   documentPhotoUrl: string;
@@ -52,10 +58,12 @@ export interface VehicleListing {
 }
 
 export interface CreateListingPayload {
+  city: CityName;
+  category: ListingCategory;
   modelName: string;
   details: string;
-  /** Mínimo 1 foto, máximo 3 fotos */
-  photoFiles: File[];
+  /** 1 foto obrigatória por anúncio */
+  photoFile: File;
   priceKK: number | null;
   pricePX: number | null;
   whatsappDigits: string;

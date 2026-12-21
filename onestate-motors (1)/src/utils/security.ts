@@ -203,16 +203,16 @@ export async function validateImageFile(file: File): Promise<FileValidationResul
 }
 
 /**
- * Re-encoda e comprime a imagem validada em um <canvas> para JPEG limpo.
+ * Re-encoda e comprime a imagem validada em um <canvas> (largura/altura máx. 800px, WebP/JPEG q=0.7).
  * Benefícios:
  * 1. Remove metadados EXIF e qualquer payload oculto (polyglot), gerando pixels puros.
- * 2. Garante tamanho <= 290 KB por imagem para salvar diretamente no Firestore com segurança
- *    mesmo quando o Firebase Storage não estiver habilitado no projeto.
+ * 2. Preserva a proporção original sem recortar a imagem.
+ * 3. Reduz drasticamente o peso salvo no Firestore (plano gratuito) mantendo carregamento rápido.
  */
 export async function compressImageToSafeDataUrl(
   file: File,
-  maxDimension: number = 1024,
-  maxChars: number = MAX_INLINE_IMAGE_CHARS
+  maxDimension: number = 800,
+  maxChars: number = 160_000
 ): Promise<string> {
   const objectUrl = URL.createObjectURL(file);
   try {
@@ -236,24 +236,30 @@ export async function compressImageToSafeDataUrl(
     }
 
     let currentMaxDim = maxDimension;
-    const qualitySteps = [0.82, 0.72, 0.62, 0.52, 0.42];
+    const qualitySteps = [0.7, 0.6, 0.5, 0.42];
+    const targetFormats: Array<{ mime: 'image/webp' | 'image/jpeg'; prefix: string }> = [
+      { mime: 'image/webp', prefix: 'data:image/webp;base64,' },
+      { mime: 'image/jpeg', prefix: 'data:image/jpeg;base64,' },
+    ];
 
     for (let attempt = 0; attempt < 4; attempt++) {
       const scale = Math.min(1, currentMaxDim / Math.max(naturalW, naturalH));
       canvas.width = Math.max(1, Math.round(naturalW * scale));
       canvas.height = Math.max(1, Math.round(naturalH * scale));
 
-      ctx.fillStyle = '#0E0F12';
+      ctx.fillStyle = '#090A0D';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
       for (const quality of qualitySteps) {
-        const dataUrl = canvas.toDataURL('image/jpeg', quality);
-        if (dataUrl.startsWith('data:image/jpeg;base64,') && dataUrl.length <= maxChars) {
-          return dataUrl;
+        for (const fmt of targetFormats) {
+          const dataUrl = canvas.toDataURL(fmt.mime, quality);
+          if (dataUrl.startsWith(fmt.prefix) && dataUrl.length <= maxChars) {
+            return dataUrl;
+          }
         }
       }
-      currentMaxDim = Math.round(currentMaxDim * 0.75);
+      currentMaxDim = Math.round(currentMaxDim * 0.78);
     }
 
     throw new Error('Não foi possível otimizar a imagem dentro do limite seguro. Tente outra foto.');

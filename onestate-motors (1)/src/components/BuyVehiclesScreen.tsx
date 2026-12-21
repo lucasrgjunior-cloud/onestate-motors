@@ -1,9 +1,12 @@
 import { useMemo, useState } from 'react';
 import {
   ArrowUpDown,
+  Building2,
   CarFront,
+  Crosshair,
   Images,
   LayoutGrid,
+  MapPin,
   Pencil,
   PlusCircle,
   Rows3,
@@ -11,6 +14,12 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import {
+  getCategoryMeta,
+  LISTING_CATEGORIES,
+  type CityName,
+  type ListingCategory,
+} from '../config';
 import { getListingRemainingDays, isListingExpired } from '../services/listingsService';
 import type { CurrencyFilter, SortOption, UserSession, VehicleListing } from '../types';
 import { formatPriceKK, formatPricePX } from '../utils/security';
@@ -18,10 +27,19 @@ import { SafeImage } from './SafeImage';
 
 type CatalogViewMode = 'standard' | 'grid';
 
+const CATEGORY_ICONS: Record<ListingCategory, typeof CarFront> = {
+  carros: CarFront,
+  armas: Crosshair,
+  empresas: Building2,
+};
+
 interface BuyVehiclesScreenProps {
   session: UserSession;
+  selectedCity: CityName;
+  selectedCategory: ListingCategory;
   listings: VehicleListing[];
   isLoading?: boolean;
+  onSelectCategory: (category: ListingCategory) => void;
   onSelectListing: (listing: VehicleListing) => void;
   onGoToSell: () => void;
   onEditListing: (listing: VehicleListing) => void;
@@ -30,8 +48,11 @@ interface BuyVehiclesScreenProps {
 
 export function BuyVehiclesScreen({
   session,
+  selectedCity,
+  selectedCategory,
   listings,
   isLoading = false,
+  onSelectCategory,
   onSelectListing,
   onGoToSell,
   onEditListing,
@@ -44,15 +65,41 @@ export function BuyVehiclesScreen({
   const [pendingDelete, setPendingDelete] = useState<VehicleListing | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  const activeListings = useMemo(
-    () => listings.filter((item) => item.status === 'active' && !isListingExpired(item)),
-    [listings]
+  const categoryMeta = getCategoryMeta(selectedCategory);
+  const ActiveCategoryIcon = CATEGORY_ICONS[selectedCategory];
+
+  // Apenas anúncios ativos, não expirados e pertencentes à cidade selecionada
+  const cityActiveListings = useMemo(
+    () =>
+      listings.filter(
+        (item) =>
+          item.status === 'active' && !isListingExpired(item) && item.city === selectedCity
+      ),
+    [listings, selectedCity]
+  );
+
+  // Contagem por categoria dentro da cidade selecionada
+  const categoryCounts = useMemo(() => {
+    const counts: Record<ListingCategory, number> = {
+      carros: 0,
+      armas: 0,
+      empresas: 0,
+    };
+    for (const item of cityActiveListings) {
+      counts[item.category] = (counts[item.category] ?? 0) + 1;
+    }
+    return counts;
+  }, [cityActiveListings]);
+
+  const categoryListings = useMemo(
+    () => cityActiveListings.filter((item) => item.category === selectedCategory),
+    [cityActiveListings, selectedCategory]
   );
 
   const filteredListings = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
 
-    const matched = activeListings.filter((item) => {
+    const matched = categoryListings.filter((item) => {
       if (currencyFilter === 'kk' && (item.priceKK === null || item.priceKK <= 0)) {
         return false;
       }
@@ -81,7 +128,7 @@ export function BuyVehiclesScreen({
       }
       return b.createdAtMs - a.createdAtMs;
     });
-  }, [activeListings, currencyFilter, searchQuery, sortOption]);
+  }, [categoryListings, currencyFilter, searchQuery, sortOption]);
 
   const filterTabs: { id: CurrencyFilter; label: string }[] = [
     { id: 'all', label: 'Todos' },
@@ -109,20 +156,29 @@ export function BuyVehiclesScreen({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
-            Comprar veículo
+            Comprar {categoryMeta.label}
           </h1>
-          <p className="mt-1 text-sm text-[#9CA3AF]">
+          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[#9CA3AF]">
+            <span className="inline-flex items-center gap-1 text-[#E5E7EB] font-medium">
+              <MapPin className="h-3.5 w-3.5 text-[#EE2B3B]" />
+              {selectedCity}
+            </span>
+            <span aria-hidden="true" className="text-white/25">
+              ·
+            </span>
             {isLoading ? (
-              'Sincronizando ofertas da comunidade...'
+              <span>Sincronizando ofertas da comunidade...</span>
             ) : (
-              <>
-                <span className="tabular-nums">{filteredListings.length}</span>{' '}
-                {filteredListings.length === 1 ? 'veículo disponível' : 'veículos disponíveis'} na
-                vitrine
-              </>
+              <span>
+                <span className="tabular-nums font-medium text-[#E5E7EB]">
+                  {filteredListings.length}
+                </span>{' '}
+                {filteredListings.length === 1 ? 'anúncio disponível' : 'anúncios disponíveis'} em{' '}
+                {categoryMeta.label}
+              </span>
             )}
             {session.isAdmin && (
-              <span className="text-[#EE2B3B] font-medium"> · Modo moderação Admin ativo</span>
+              <span className="text-[#EE2B3B] font-medium">· Modo moderação Admin ativo</span>
             )}
           </p>
         </div>
@@ -133,14 +189,54 @@ export function BuyVehiclesScreen({
           className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-[#EE2B3B] px-5 text-sm font-bold text-white transition-colors hover:bg-[#FF3B4B] whitespace-nowrap shrink-0 cursor-pointer"
         >
           <PlusCircle className="h-4 w-4" />
-          Anunciar meu carro
+          Vender em {categoryMeta.label}
         </button>
       </div>
+
+      {/* Abas rápidas de Categoria (Carros, Armas, Empresas) */}
+      <section aria-label="Alternar categoria" className="mt-6">
+        <div
+          role="tablist"
+          aria-label="Categorias do marketplace"
+          className="grid grid-cols-3 gap-2 sm:inline-flex sm:items-center sm:gap-2 rounded-xl border border-white/[0.08] bg-[#16181D] p-1.5"
+        >
+          {LISTING_CATEGORIES.map((cat) => {
+            const Icon = CATEGORY_ICONS[cat.id];
+            const active = selectedCategory === cat.id;
+            const count = categoryCounts[cat.id];
+
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => onSelectCategory(cat.id)}
+                className={`inline-flex min-h-[42px] items-center justify-center gap-2 rounded-lg px-3.5 sm:px-5 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  active
+                    ? 'bg-[#EE2B3B] text-white'
+                    : 'text-[#9CA3AF] hover:bg-white/[0.04] hover:text-white'
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span>{cat.label}</span>
+                <span
+                  className={`font-mono text-[11px] tabular-nums ${
+                    active ? 'text-white/90' : 'text-[#6B7280]'
+                  }`}
+                >
+                  ({count})
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
       {/* Barra de busca, filtros e alternador de visualização */}
       <section
         aria-label="Busca, filtros e modo de visualização"
-        className="mt-6 rounded-2xl border border-white/[0.08] bg-[#16181D] p-4"
+        className="mt-4 rounded-2xl border border-white/[0.08] bg-[#16181D] p-4"
       >
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
           {/* Busca */}
@@ -150,8 +246,8 @@ export function BuyVehiclesScreen({
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar por modelo (ex: Ferrari, Lamborghini, Civic...)"
-              aria-label="Buscar veículo por nome"
+              placeholder={categoryMeta.searchPlaceholder}
+              aria-label={`Buscar em ${categoryMeta.label}`}
               className="h-11 w-full rounded-lg border border-white/[0.1] bg-[#0E0F12] pl-10 pr-9 text-sm text-white placeholder-[#6B7280] focus:border-[#EE2B3B] focus:outline-none"
             />
             {searchQuery && (
@@ -190,7 +286,7 @@ export function BuyVehiclesScreen({
             <div className="relative flex-1 sm:flex-none sm:w-44">
               <ArrowUpDown className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B7280]" />
               <select
-                aria-label="Ordenar veículos"
+                aria-label="Ordenar anúncios"
                 value={sortOption}
                 onChange={(e) => setSortOption(e.target.value as SortOption)}
                 className="h-11 w-full appearance-none rounded-lg border border-white/[0.1] bg-[#0E0F12] pl-9 pr-7 text-xs font-semibold text-white focus:border-[#EE2B3B] focus:outline-none cursor-pointer"
@@ -210,7 +306,7 @@ export function BuyVehiclesScreen({
                 type="button"
                 aria-pressed={viewMode === 'grid'}
                 onClick={() => setViewMode('grid')}
-                title="Visualização em grade (mais carros na tela)"
+                title="Visualização em grade (mais anúncios na tela)"
                 className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   viewMode === 'grid'
                     ? 'bg-[#232732] text-white'
@@ -242,7 +338,7 @@ export function BuyVehiclesScreen({
       {/* Estado de Carregamento */}
       {isLoading ? (
         <section
-          aria-label="Carregando veículos"
+          aria-label="Carregando anúncios"
           className={
             viewMode === 'grid'
               ? 'mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
@@ -269,14 +365,16 @@ export function BuyVehiclesScreen({
       ) : filteredListings.length === 0 ? (
         <div className="mt-10 flex flex-col items-center justify-center rounded-2xl border border-white/[0.08] bg-[#16181D] px-6 py-16 text-center">
           <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-[#232732] text-[#9CA3AF]">
-            <CarFront className="h-7 w-7" />
+            <ActiveCategoryIcon className="h-7 w-7" />
           </div>
-          {activeListings.length === 0 && !hasActiveFilters ? (
+          {categoryListings.length === 0 && !hasActiveFilters ? (
             <>
-              <h2 className="mt-4 text-lg font-bold text-white">Nenhum veículo anunciado ainda</h2>
+              <h2 className="mt-4 text-lg font-bold text-white">
+                Nenhum anúncio em {categoryMeta.label} em {selectedCity}
+              </h2>
               <p className="mt-1.5 max-w-md text-sm text-[#9CA3AF]">
-                A vitrine está pronta para os anúncios da comunidade. Publique seu carro com 1 a 3
-                fotos para aparecer imediatamente para todos os jogadores.
+                Seja o primeiro a publicar em {categoryMeta.label} na cidade de {selectedCity} com
+                foto otimizada e negociação direta no WhatsApp.
               </p>
               <button
                 type="button"
@@ -284,15 +382,15 @@ export function BuyVehiclesScreen({
                 className="mt-5 inline-flex h-11 items-center gap-2 rounded-lg bg-[#EE2B3B] px-5 text-sm font-bold text-white transition-colors hover:bg-[#FF3B4B] cursor-pointer"
               >
                 <PlusCircle className="h-4 w-4" />
-                Anunciar primeiro veículo
+                Anunciar em {categoryMeta.label}
               </button>
             </>
           ) : (
             <>
-              <h2 className="mt-4 text-lg font-bold text-white">Nenhum veículo encontrado</h2>
+              <h2 className="mt-4 text-lg font-bold text-white">Nenhum anúncio encontrado</h2>
               <p className="mt-1.5 max-w-md text-sm text-[#9CA3AF]">
                 Tente ajustar os filtros de busca ou limpar o termo pesquisado para ver todas as
-                ofertas disponíveis.
+                ofertas de {categoryMeta.label} em {selectedCity}.
               </p>
               <button
                 type="button"
@@ -309,9 +407,9 @@ export function BuyVehiclesScreen({
           )}
         </div>
       ) : viewMode === 'grid' ? (
-        /* Visualização em Grade (mais carros na tela com foto inteira sem cortes) */
+        /* Visualização em Grade (mais anúncios na tela com foto inteira sem cortes) */
         <section
-          aria-label="Vitrine de veículos em grade"
+          aria-label={`Vitrine de ${categoryMeta.label} em grade`}
           className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
         >
           {filteredListings.map((listing) => {
@@ -351,10 +449,18 @@ export function BuyVehiclesScreen({
                         <span aria-hidden="true" className="text-white/20">
                           ·
                         </span>
-                        <span className="inline-flex items-center gap-1 shrink-0 tabular-nums text-[#8B92A5]">
-                          <Images className="h-3 w-3 shrink-0" />
-                          {photoCount} {photoCount === 1 ? 'foto' : 'fotos'}
-                        </span>
+                        <span className="shrink-0 text-[#8B92A5]">{listing.city}</span>
+                        {photoCount > 1 && (
+                          <>
+                            <span aria-hidden="true" className="text-white/20">
+                              ·
+                            </span>
+                            <span className="inline-flex items-center gap-1 shrink-0 tabular-nums text-[#8B92A5]">
+                              <Images className="h-3 w-3 shrink-0" />
+                              {photoCount}
+                            </span>
+                          </>
+                        )}
                       </div>
                     </div>
 
@@ -409,7 +515,7 @@ export function BuyVehiclesScreen({
       ) : (
         /* Visualização Detalhada (Cards amplos com área grande de foto sem cortes) */
         <section
-          aria-label="Vitrine de veículos detalhada"
+          aria-label={`Vitrine de ${categoryMeta.label} detalhada`}
           className="mt-7 grid gap-6 lg:grid-cols-2"
         >
           {filteredListings.map((listing) => {
@@ -451,10 +557,18 @@ export function BuyVehiclesScreen({
                         <span aria-hidden="true" className="text-white/20">
                           ·
                         </span>
-                        <span className="inline-flex items-center gap-1 tabular-nums text-[#C4C9D4]">
-                          <Images className="h-3.5 w-3.5 shrink-0" />
-                          {photoCount} {photoCount === 1 ? 'foto' : 'fotos'}
-                        </span>
+                        <span className="text-[#C4C9D4]">{listing.city}</span>
+                        {photoCount > 1 && (
+                          <>
+                            <span aria-hidden="true" className="text-white/20">
+                              ·
+                            </span>
+                            <span className="inline-flex items-center gap-1 tabular-nums text-[#C4C9D4]">
+                              <Images className="h-3.5 w-3.5 shrink-0" />
+                              {photoCount} fotos
+                            </span>
+                          </>
+                        )}
                         {remainingDays !== null && (
                           <>
                             <span aria-hidden="true" className="text-white/20">
@@ -493,7 +607,7 @@ export function BuyVehiclesScreen({
                       </div>
 
                       <div className="mt-4 flex items-center justify-between text-xs font-semibold text-[#D1D5DB] group-hover:text-white">
-                        <span>Ver fotos ampliadas e negociar</span>
+                        <span>Ver foto ampliada e negociar</span>
                         <span className="text-[#EE2B3B]">Detalhes →</span>
                       </div>
                     </div>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import { AuthScreen } from './components/AuthScreen';
 import { BuyVehiclesScreen } from './components/BuyVehiclesScreen';
+import { CitySelectorModal } from './components/CitySelectorModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HubScreen } from './components/HubScreen';
 import { ListingDetailModal } from './components/ListingDetailModal';
@@ -9,6 +10,14 @@ import { MyListingsScreen } from './components/MyListingsScreen';
 import { Navbar } from './components/Navbar';
 import { SellVehicleScreen } from './components/SellVehicleScreen';
 import { ToastContainer } from './components/ToastContainer';
+import {
+  CITY_STORAGE_KEY,
+  DEFAULT_CATEGORY,
+  getCategoryMeta,
+  isAvailableCity,
+  type CityName,
+  type ListingCategory,
+} from './config';
 import {
   logoutSession,
   refreshFirebaseVerification,
@@ -25,9 +34,21 @@ import {
 import type { AppView, ToastMessage, UserSession, VehicleListing } from './types';
 import { generateSafeId } from './utils/security';
 
+function readStoredCity(): CityName | null {
+  try {
+    const stored = window.localStorage.getItem(CITY_STORAGE_KEY);
+    return isAvailableCity(stored) ? stored : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function App() {
   const [session, setSession] = useState<UserSession | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [selectedCity, setSelectedCity] = useState<CityName | null>(() => readStoredCity());
+  const [cityModalOpen, setCityModalOpen] = useState(false);
+  const [selectedCategory, setSelectedCategory] = useState<ListingCategory>(DEFAULT_CATEGORY);
   const [activeView, setActiveView] = useState<AppView>('hub');
   const [listings, setListings] = useState<VehicleListing[]>([]);
   const [listingsLoading, setListingsLoading] = useState(true);
@@ -58,6 +79,7 @@ export default function App() {
         setActiveView('hub');
         setSelectedListing(null);
         setEditingListing(null);
+        setCityModalOpen(false);
         if (window.location.pathname !== '/' || window.location.search || window.location.hash) {
           window.history.replaceState(null, '', '/');
         }
@@ -93,21 +115,55 @@ export default function App() {
     return unsubscribe;
   }, [session, pushToast]);
 
-  const activeListingsCount = useMemo(
-    () => listings.filter((item) => item.status === 'active' && !isListingExpired(item)).length,
-    [listings]
-  );
+  const categoryCounts = useMemo<Record<ListingCategory, number>>(() => {
+    const counts: Record<ListingCategory, number> = {
+      carros: 0,
+      armas: 0,
+      empresas: 0,
+    };
+    if (!selectedCity) return counts;
+    for (const item of listings) {
+      if (item.status === 'active' && !isListingExpired(item) && item.city === selectedCity) {
+        counts[item.category] = (counts[item.category] ?? 0) + 1;
+      }
+    }
+    return counts;
+  }, [listings, selectedCity]);
 
   const myListings = useMemo(() => {
     if (!session) return [];
     return listings.filter((item) => item.ownerId === session.uid);
   }, [listings, session]);
 
+  const handleConfirmCity = (city: CityName) => {
+    const wasSwitching = selectedCity !== null && selectedCity !== city;
+    try {
+      window.localStorage.setItem(CITY_STORAGE_KEY, city);
+    } catch {
+      // localStorage indisponível; mantém em memória
+    }
+    setSelectedCity(city);
+    setCityModalOpen(false);
+    if (wasSwitching) {
+      setSelectedListing(null);
+      pushToast('info', `Cidade alterada para ${city}`, `Exibindo anúncios exclusivos de ${city}.`);
+    }
+  };
+
   const handleNavigate = (view: AppView) => {
     if (view !== 'sell') {
       setEditingListing(null);
     }
     setActiveView(view);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleStartAction = (action: 'buy' | 'sell', category: ListingCategory) => {
+    setSelectedCategory(category);
+    if (action === 'sell') {
+      setEditingListing(null);
+    }
+    setActiveView(action);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -170,17 +226,24 @@ export default function App() {
     }
   };
 
-  const handleSellSuccess = (modelName: string, isEdit: boolean, persistedToCloud: boolean) => {
+  const handleSellSuccess = (
+    listingName: string,
+    category: ListingCategory,
+    isEdit: boolean,
+    persistedToCloud: boolean
+  ) => {
+    const categoryLabel = getCategoryMeta(category).label;
+    setSelectedCategory(category);
     setEditingListing(null);
     setActiveView(isEdit ? 'my-listings' : 'buy');
     pushToast(
       'success',
-      isEdit ? 'Anúncio atualizado' : 'Veículo anunciado com sucesso!',
+      isEdit ? 'Anúncio atualizado' : 'Anúncio publicado com sucesso!',
       isEdit
-        ? `As alterações de ${modelName} foram salvas.`
+        ? `As alterações de ${listingName} foram salvas.`
         : persistedToCloud
-        ? `${modelName} foi salvo no banco online e já está visível para todos os jogadores.`
-        : `${modelName} foi salvo apenas nesta aba (modo demonstração local). Entre com o Google para publicar para todos.`
+        ? `${listingName} foi publicado em ${categoryLabel} (${selectedCity}) e já está visível para todos.`
+        : `${listingName} foi salvo apenas nesta aba (modo demonstração local). Entre com o Google para publicar para todos.`
     );
   };
 
@@ -190,7 +253,7 @@ export default function App() {
       await markListingAsSold(session, listing);
       pushToast(
         'success',
-        'Veículo marcado como vendido',
+        'Anúncio marcado como vendido',
         `${listing.modelName} foi retirado da vitrine ativa.`
       );
     } catch (err) {
@@ -231,13 +294,22 @@ export default function App() {
           onAuthenticated={handleAuthenticated}
           onErrorToast={(title, desc) => pushToast('error', title, desc)}
         />
+      ) : !selectedCity ? (
+        <CitySelectorModal
+          currentCity={null}
+          userDisplayName={session.displayName}
+          isInitialGate={true}
+          onConfirmCity={handleConfirmCity}
+        />
       ) : (
         <div className="min-h-screen bg-[#0E0F12] text-[#F4F5F7] flex flex-col">
           <Navbar
             session={session}
+            selectedCity={selectedCity}
             activeView={activeView}
             myListingsCount={myListings.length}
             onNavigate={handleNavigate}
+            onOpenCitySelector={() => setCityModalOpen(true)}
             onLogout={() => void handleLogout()}
           />
 
@@ -290,8 +362,12 @@ export default function App() {
             {activeView === 'hub' && (
               <HubScreen
                 session={session}
-                activeListingsCount={activeListingsCount}
+                selectedCity={selectedCity}
+                selectedCategory={selectedCategory}
+                categoryCounts={categoryCounts}
                 myListingsCount={myListings.length}
+                onSelectCategory={setSelectedCategory}
+                onStartAction={handleStartAction}
                 onNavigate={handleNavigate}
               />
             )}
@@ -299,8 +375,11 @@ export default function App() {
             {activeView === 'buy' && (
               <BuyVehiclesScreen
                 session={session}
+                selectedCity={selectedCity}
+                selectedCategory={selectedCategory}
                 listings={listings}
                 isLoading={listingsLoading}
+                onSelectCategory={setSelectedCategory}
                 onSelectListing={(item) => setSelectedListing(item)}
                 onGoToSell={() => handleNavigate('sell')}
                 onEditListing={(item) => {
@@ -314,7 +393,10 @@ export default function App() {
             {activeView === 'sell' && (
               <SellVehicleScreen
                 session={session}
+                selectedCity={selectedCity}
+                selectedCategory={selectedCategory}
                 editingListing={editingListing}
+                onSelectCategory={setSelectedCategory}
                 onCancel={() => {
                   setEditingListing(null);
                   setActiveView(editingListing ? 'my-listings' : 'hub');
@@ -344,7 +426,7 @@ export default function App() {
 
           <footer className="mt-16 border-t border-white/[0.06] py-6">
             <div className="mx-auto flex max-w-7xl flex-col sm:flex-row items-center justify-between gap-2 px-4 sm:px-6 lg:px-8 text-xs text-[#6B7280]">
-              <span>OneState Motors · Marketplace de Veículos para OneState RP</span>
+              <span>OneState Motors · Marketplace de Carros, Armas e Empresas (OneState RP)</span>
               <span>Anúncios não vendidos expiram automaticamente após 90 dias</span>
             </div>
           </footer>
@@ -359,6 +441,16 @@ export default function App() {
                 setActiveView('sell');
               }}
               onDeleteListing={handleDeleteListing}
+            />
+          )}
+
+          {cityModalOpen && (
+            <CitySelectorModal
+              currentCity={selectedCity}
+              userDisplayName={session.displayName}
+              isInitialGate={false}
+              onConfirmCity={handleConfirmCity}
+              onClose={() => setCityModalOpen(false)}
             />
           )}
         </div>

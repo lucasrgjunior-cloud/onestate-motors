@@ -4,11 +4,12 @@ import {
   Clock,
   Eye,
   Loader2,
+  MapPin,
   Pencil,
   PlusCircle,
-  ShieldCheck,
   Trash2,
 } from 'lucide-react';
+import { getCategoryMeta } from '../config';
 import { getListingRemainingDays } from '../services/listingsService';
 import type { VehicleListing } from '../types';
 import { formatPriceKK, formatPricePX } from '../utils/security';
@@ -63,7 +64,8 @@ export function MyListingsScreen({
             Meus anúncios
           </h1>
           <p className="mt-1 text-sm text-[#9CA3AF]">
-            Gerencie seus veículos publicados, atualize valores ou marque como vendido.
+            Gerencie seus anúncios de carros, armas e empresas, atualize valores ou marque como
+            vendido.
           </p>
         </div>
 
@@ -79,10 +81,10 @@ export function MyListingsScreen({
 
       {listings.length === 0 ? (
         <div className="mt-10 flex flex-col items-center justify-center rounded-2xl border border-white/[0.08] bg-[#16181D] px-6 py-16 text-center">
-          <h2 className="text-lg font-bold text-white">Você ainda não publicou nenhum veículo</h2>
+          <h2 className="text-lg font-bold text-white">Você ainda não publicou nenhum anúncio</h2>
           <p className="mt-1.5 max-w-md text-sm text-[#9CA3AF]">
-            Publique seu carro com foto e documento do OneState RP para aparecer imediatamente na
-            vitrine de compras.
+            Publique seu carro, arma ou empresa com 1 foto otimizada para aparecer imediatamente na
+            vitrine da sua cidade.
           </p>
           <button
             type="button"
@@ -90,7 +92,7 @@ export function MyListingsScreen({
             className="mt-6 inline-flex h-11 items-center gap-2 rounded-lg bg-[#EE2B3B] px-5 text-sm font-bold text-white hover:bg-[#FF3B4B] cursor-pointer"
           >
             <PlusCircle className="h-4 w-4" />
-            Anunciar meu primeiro carro
+            Criar primeiro anúncio
           </button>
         </div>
       ) : (
@@ -99,6 +101,7 @@ export function MyListingsScreen({
             const isBusy = busyId === listing.id;
             const isSold = listing.status === 'sold';
             const remainingDays = getListingRemainingDays(listing);
+            const categoryMeta = getCategoryMeta(listing.category);
 
             return (
               <article
@@ -135,7 +138,18 @@ export function MyListingsScreen({
                         )}
                       </div>
 
-                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-[#9CA3AF]">
+                        <span className="inline-flex items-center gap-1 text-[#D1D5DB]">
+                          <MapPin className="h-3.5 w-3.5 text-[#EE2B3B]" />
+                          {listing.city}
+                        </span>
+                        <span aria-hidden="true" className="text-white/25">
+                          ·
+                        </span>
+                        <span>{categoryMeta.label}</span>
+                      </div>
+
+                      <div className="mt-2.5 flex flex-wrap items-center gap-2">
                         {listing.priceKK !== null && (
                           <span className="rounded border border-[#EE2B3B]/35 bg-[#EE2B3B]/12 px-2.5 py-1 font-mono text-xs font-bold text-white tabular-nums">
                             {formatPriceKK(listing.priceKK)}
@@ -147,11 +161,6 @@ export function MyListingsScreen({
                           </span>
                         )}
                       </div>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 text-xs text-emerald-400 shrink-0">
-                      <ShieldCheck className="h-4 w-4" />
-                      <span>Doc. verificado</span>
                     </div>
                   </div>
 

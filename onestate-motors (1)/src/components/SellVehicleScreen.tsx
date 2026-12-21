@@ -1,15 +1,24 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Building2,
+  CarFront,
   CheckCircle2,
+  Crosshair,
   ImagePlus,
   Loader2,
+  MapPin,
   Phone,
   ShieldCheck,
-  Star,
   Trash2,
   Upload,
 } from 'lucide-react';
+import {
+  getCategoryMeta,
+  LISTING_CATEGORIES,
+  type CityName,
+  type ListingCategory,
+} from '../config';
 import { createVehicleListing, updateVehicleListing } from '../services/listingsService';
 import type { UserSession, VehicleListing } from '../types';
 import {
@@ -22,30 +31,42 @@ import {
 } from '../utils/security';
 import { SafeImage } from './SafeImage';
 
-const MAX_PHOTOS = 3;
-
-interface SelectedPhoto {
-  id: string;
-  file: File;
-  previewUrl: string;
-}
-
 interface SellVehicleScreenProps {
   session: UserSession;
+  selectedCity: CityName;
+  selectedCategory: ListingCategory;
   editingListing?: VehicleListing | null;
+  onSelectCategory: (category: ListingCategory) => void;
   onCancel: () => void;
-  onSuccess: (listingModel: string, isEdit: boolean, persistedToCloud: boolean) => void;
+  onSuccess: (
+    listingName: string,
+    category: ListingCategory,
+    isEdit: boolean,
+    persistedToCloud: boolean
+  ) => void;
   onErrorToast: (title: string, description?: string) => void;
 }
 
+const CATEGORY_ICONS: Record<ListingCategory, typeof CarFront> = {
+  carros: CarFront,
+  armas: Crosshair,
+  empresas: Building2,
+};
+
 export function SellVehicleScreen({
   session,
+  selectedCity,
+  selectedCategory,
   editingListing = null,
+  onSelectCategory,
   onCancel,
   onSuccess,
   onErrorToast,
 }: SellVehicleScreenProps) {
   const isEditMode = Boolean(editingListing);
+  const activeCity: CityName = editingListing?.city ?? selectedCity;
+  const activeCategory: ListingCategory = editingListing?.category ?? selectedCategory;
+  const categoryMeta = getCategoryMeta(activeCategory);
 
   const [modelName, setModelName] = useState(editingListing?.modelName ?? '');
   const [details, setDetails] = useState(editingListing?.details ?? '');
@@ -59,7 +80,10 @@ export function SellVehicleScreen({
     editingListing?.whatsappDigits ? formatBrazilianPhone(editingListing.whatsappDigits) : ''
   );
 
-  const [selectedPhotos, setSelectedPhotos] = useState<SelectedPhoto[]>([]);
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string>(
+    editingListing?.photos[0] || editingListing?.carPhotoUrl || ''
+  );
   const [photoError, setPhotoError] = useState<string | null>(null);
 
   const [whatsappError, setWhatsappError] = useState<string | null>(null);
@@ -67,91 +91,49 @@ export function SellVehicleScreen({
   const [submitting, setSubmitting] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const selectedPhotosRef = useRef<SelectedPhoto[]>([]);
-  selectedPhotosRef.current = selectedPhotos;
+  const previewUrlRef = useRef<string>(photoPreviewUrl);
+  previewUrlRef.current = photoPreviewUrl;
 
-  // Limpa object URLs temporários ao desmontar
   useEffect(() => {
     return () => {
-      for (const item of selectedPhotosRef.current) {
-        if (item.previewUrl.startsWith('blob:')) {
-          URL.revokeObjectURL(item.previewUrl);
-        }
+      if (previewUrlRef.current.startsWith('blob:')) {
+        URL.revokeObjectURL(previewUrlRef.current);
       }
     };
   }, []);
 
-  const existingEditPhotos = editingListing
-    ? editingListing.photos.length > 0
-      ? editingListing.photos
-      : [editingListing.carPhotoUrl, editingListing.documentPhotoUrl].filter(Boolean)
-    : [];
-
-  const handlePhotosPick = async (fileList: FileList | null) => {
+  const handlePhotoPick = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
 
-    const remainingSlots = MAX_PHOTOS - selectedPhotos.length;
-    if (remainingSlots <= 0) {
-      const msg = `Você já atingiu o limite máximo de ${MAX_PHOTOS} fotos.`;
-      setPhotoError(msg);
-      onErrorToast('Limite de fotos atingido', msg);
+    const file = fileList[0];
+    const check = await validateImageFile(file);
+    if (!check.valid) {
+      const errMsg = check.error || 'Arquivo inválido.';
+      setPhotoError(errMsg);
+      onErrorToast('Imagem rejeitada', errMsg);
       if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
 
-    const pickedFiles = Array.from(fileList);
-    if (pickedFiles.length > remainingSlots) {
-      const msg = `Você pode adicionar no máximo mais ${remainingSlots} ${
-        remainingSlots === 1 ? 'foto' : 'fotos'
-      } (limite de ${MAX_PHOTOS} por anúncio).`;
-      setPhotoError(msg);
-      onErrorToast('Limite de 3 fotos', msg);
-    } else {
-      setPhotoError(null);
+    if (photoPreviewUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(photoPreviewUrl);
     }
 
-    const candidates = pickedFiles.slice(0, remainingSlots);
-    const accepted: SelectedPhoto[] = [];
-
-    for (const file of candidates) {
-      const check = await validateImageFile(file);
-      if (!check.valid) {
-        const errMsg = check.error || 'Arquivo inválido.';
-        setPhotoError(errMsg);
-        onErrorToast('Imagem rejeitada', errMsg);
-        continue;
-      }
-      accepted.push({
-        id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-        file,
-        previewUrl: URL.createObjectURL(file),
-      });
-    }
-
-    if (accepted.length > 0) {
-      setSelectedPhotos((prev) => [...prev, ...accepted].slice(0, MAX_PHOTOS));
-    }
+    const nextPreview = URL.createObjectURL(file);
+    setPhotoFile(file);
+    setPhotoPreviewUrl(nextPreview);
+    setPhotoError(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
-  const removePhoto = (photoId: string) => {
-    setSelectedPhotos((prev) => {
-      const target = prev.find((p) => p.id === photoId);
-      if (target && target.previewUrl.startsWith('blob:')) {
-        URL.revokeObjectURL(target.previewUrl);
-      }
-      return prev.filter((p) => p.id !== photoId);
-    });
+  const clearPhoto = () => {
+    if (photoPreviewUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(photoPreviewUrl);
+    }
+    setPhotoFile(null);
+    setPhotoPreviewUrl('');
     setPhotoError(null);
-  };
-
-  const makeCoverPhoto = (photoId: string) => {
-    setSelectedPhotos((prev) => {
-      const index = prev.findIndex((p) => p.id === photoId);
-      if (index <= 0) return prev;
-      const target = prev[index];
-      return [target, ...prev.filter((p) => p.id !== photoId)];
-    });
+    if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
   const sanitizePriceInput = (raw: string, allowDecimal: boolean): string => {
@@ -189,21 +171,14 @@ export function SellVehicleScreen({
     setFormError(null);
 
     if (modelName.trim().length < FIELD_LIMITS.modelNameMin) {
-      setFormError('Informe o nome ou modelo do carro (ex: Ferrari, Lamborghini, Civic).');
+      setFormError(`Informe ${categoryMeta.itemFieldLabel.toLowerCase()} (mínimo 2 caracteres).`);
       return;
     }
 
-    if (!isEditMode) {
-      if (selectedPhotos.length < 1) {
-        setPhotoError('Envie pelo menos 1 foto do veículo para publicar o anúncio.');
-        setFormError('É obrigatório enviar pelo menos 1 foto do veículo (máximo 3).');
-        return;
-      }
-      if (selectedPhotos.length > MAX_PHOTOS) {
-        setPhotoError(`Envie no máximo ${MAX_PHOTOS} fotos.`);
-        setFormError(`Limite máximo de ${MAX_PHOTOS} fotos por anúncio.`);
-        return;
-      }
+    if (!isEditMode && !photoFile) {
+      setPhotoError('Envie 1 foto obrigatória para publicar o anúncio.');
+      setFormError('É obrigatório enviar 1 foto para publicar o anúncio.');
+      return;
     }
 
     const parsedKK = parseNumericPrice(priceKKStr, FIELD_LIMITS.priceKKMin, FIELD_LIMITS.priceKKMax);
@@ -247,17 +222,19 @@ export function SellVehicleScreen({
           pricePX: parsedPX,
           whatsappDigits: digits,
         });
-        onSuccess(modelName.trim(), true, !editingListing.isLocalOnly);
+        onSuccess(modelName.trim(), activeCategory, true, !editingListing.isLocalOnly);
       } else {
         const result = await createVehicleListing(session, {
+          city: activeCity,
+          category: activeCategory,
           modelName,
           details,
-          photoFiles: selectedPhotos.map((p) => p.file),
+          photoFile: photoFile!,
           priceKK: parsedKK,
           pricePX: parsedPX,
           whatsappDigits: digits,
         });
-        onSuccess(result.listing.modelName, false, result.persistedToCloud);
+        onSuccess(result.listing.modelName, activeCategory, false, result.persistedToCloud);
       }
     } catch (err) {
       let msg = err instanceof Error ? err.message : 'Erro ao salvar o anúncio.';
@@ -292,16 +269,23 @@ export function SellVehicleScreen({
           <ArrowLeft className="h-4 w-4" />
           Voltar
         </button>
+
+        <span className="inline-flex items-center gap-1.5 text-xs text-[#9CA3AF]">
+          <MapPin className="h-3.5 w-3.5 text-[#EE2B3B]" />
+          <span>
+            Publicando em <strong className="text-white">{activeCity}</strong>
+          </span>
+        </span>
       </div>
 
       <div className="mb-8">
         <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
-          {isEditMode ? 'Editar anúncio' : 'Anunciar veículo'}
+          {isEditMode ? `Editar anúncio (${categoryMeta.label})` : `Anunciar em ${categoryMeta.label}`}
         </h1>
         <p className="mt-1.5 text-sm text-[#9CA3AF]">
           {isEditMode
-            ? 'Atualize modelo, detalhes, valores ou WhatsApp do seu veículo.'
-            : 'Preencha os dados do carro e envie de 1 a 3 fotos (ex: veículo, documento ou tuning) para publicar imediatamente.'}
+            ? 'Atualize nome, detalhes, valores ou WhatsApp do seu anúncio.'
+            : `Preencha os dados e envie 1 foto obrigatória para publicar na vitrine de ${categoryMeta.label} em ${activeCity}.`}
         </p>
       </div>
 
@@ -315,16 +299,47 @@ export function SellVehicleScreen({
       )}
 
       <form onSubmit={handleSubmit} className="space-y-8" noValidate>
-        {/* Bloco 1: Identificação do Veículo */}
+        {/* Seletor de Categoria (apenas na criação) */}
+        {!isEditMode && (
+          <section className="rounded-2xl border border-white/[0.08] bg-[#16181D] p-5 sm:p-7">
+            <h2 className="text-base font-bold text-white">Categoria do anúncio</h2>
+            <div className="mt-4 grid gap-3 sm:grid-cols-3">
+              {LISTING_CATEGORIES.map((cat) => {
+                const Icon = CATEGORY_ICONS[cat.id];
+                const active = activeCategory === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => onSelectCategory(cat.id)}
+                    className={`flex items-center gap-3 rounded-xl border px-4 py-3.5 text-left transition-colors cursor-pointer ${
+                      active
+                        ? 'border-[#EE2B3B] bg-[#EE2B3B]/12 text-white'
+                        : 'border-white/[0.08] bg-[#0E0F12] text-[#9CA3AF] hover:border-white/20 hover:text-white'
+                    }`}
+                  >
+                    <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[#EE2B3B]' : ''}`} />
+                    <span className="text-sm font-semibold">{cat.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* Bloco 1: Identificação do Item */}
         <section className="rounded-2xl border border-white/[0.08] bg-[#16181D] p-5 sm:p-7">
-          <h2 className="text-base font-bold text-white">1. Dados do veículo</h2>
+          <h2 className="text-base font-bold text-white">
+            1. Dados {activeCategory === 'carros' ? 'do veículo' : activeCategory === 'armas' ? 'da arma / item' : 'da empresa'}
+          </h2>
           <div className="mt-5 grid gap-5">
             <div>
               <label
                 htmlFor="sell-model"
                 className="block text-xs font-medium text-[#D1D5DB] mb-1.5"
               >
-                Nome / Modelo do carro <span className="text-[#EE2B3B]">*</span>
+                {categoryMeta.itemFieldLabel} <span className="text-[#EE2B3B]">*</span>
               </label>
               <input
                 id="sell-model"
@@ -332,7 +347,7 @@ export function SellVehicleScreen({
                 maxLength={FIELD_LIMITS.modelNameMax}
                 value={modelName}
                 onChange={(e) => setModelName(e.target.value)}
-                placeholder="Ex: Ferrari 488 Pista, Lamborghini Huracán, Honda Civic Type R"
+                placeholder={categoryMeta.itemPlaceholder}
                 className="h-12 w-full rounded-lg border border-white/[0.1] bg-[#0E0F12] px-4 text-sm text-white placeholder-[#6B7280] focus:border-[#EE2B3B] focus:outline-none"
                 required
               />
@@ -344,7 +359,7 @@ export function SellVehicleScreen({
                   htmlFor="sell-details"
                   className="block text-xs font-medium text-[#D1D5DB]"
                 >
-                  Detalhes e observações <span className="text-[#6B7280]">(opcional)</span>
+                  Detalhes / Descrição <span className="text-[#6B7280]">(opcional)</span>
                 </label>
                 <span className="font-mono text-[11px] text-[#6B7280] tabular-nums">
                   {details.length}/{FIELD_LIMITS.detailsMax}
@@ -356,157 +371,101 @@ export function SellVehicleScreen({
                 maxLength={FIELD_LIMITS.detailsMax}
                 value={details}
                 onChange={(e) => setDetails(e.target.value)}
-                placeholder="Ex: Full tunado Stage 3, nitro máximo, servidor Los Angeles BR, aceito troca com volta..."
+                placeholder={categoryMeta.detailsPlaceholder}
                 className="w-full rounded-lg border border-white/[0.1] bg-[#0E0F12] p-4 text-sm text-white placeholder-[#6B7280] focus:border-[#EE2B3B] focus:outline-none resize-none"
               />
             </div>
           </div>
         </section>
 
-        {/* Bloco 2: Fotos do Veículo (Mínimo 1, Máximo 3, sem recorte) */}
+        {/* Bloco 2: Upload único de 1 foto obrigatória (otimizada automaticamente) */}
         <section className="rounded-2xl border border-white/[0.08] bg-[#16181D] p-5 sm:p-7">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h2 className="text-base font-bold text-white">
-                2. Fotos do veículo {!isEditMode && <span className="text-[#EE2B3B]">*</span>}
+                2. {categoryMeta.photoTitle}{' '}
+                {!isEditMode && <span className="text-[#EE2B3B]">*</span>}
               </h2>
               <p className="mt-1 text-xs text-[#9CA3AF]">
-                1 foto obrigatória, no máximo 3 fotos (JPG, PNG ou WebP, até 5 MB cada). As fotos são
-                exibidas por inteiro, sem cortes.
+                {isEditMode
+                  ? 'A foto do anúncio permanece fixa após a publicação.'
+                  : '1 foto obrigatória por anúncio. A imagem é otimizada automaticamente (máx. 800px) para carregamento rápido e sem cortes.'}
               </p>
             </div>
-            <div className="flex items-center gap-3 text-xs shrink-0">
-              {!isEditMode && (
-                <span className="font-mono font-semibold text-[#D1D5DB] tabular-nums">
-                  {selectedPhotos.length}/{MAX_PHOTOS} fotos
-                </span>
-              )}
-              <span className="inline-flex items-center gap-1.5 text-emerald-400">
-                <ShieldCheck className="h-4 w-4 shrink-0" />
-                <span>Validação segura</span>
-              </span>
-            </div>
+            <span className="inline-flex items-center gap-1.5 text-xs text-emerald-400 shrink-0">
+              <ShieldCheck className="h-4 w-4 shrink-0" />
+              <span>Validação segura</span>
+            </span>
           </div>
 
-          {isEditMode ? (
-            <>
-              <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {existingEditPhotos.map((url, idx) => (
-                  <div
-                    key={idx}
-                    className="overflow-hidden rounded-xl border border-white/[0.1] bg-[#090A0D]"
-                  >
-                    <div className="flex aspect-[16/10] w-full items-center justify-center bg-[#090A0D] p-1">
-                      <SafeImage
-                        src={url}
-                        alt={`Foto ${idx + 1} de ${modelName}`}
-                        className="h-full w-full object-contain"
-                      />
-                    </div>
-                    <div className="border-t border-white/[0.08] bg-[#12141A] px-3 py-2 text-xs text-[#9CA3AF]">
-                      {idx === 0 ? 'Foto 1 (Capa)' : `Foto ${idx + 1}`}
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <p className="mt-3 text-xs text-[#8B92A5]">
-                Para manter a integridade do anúncio, as fotos não podem ser alteradas após a
-                publicação. Caso precise trocar as fotos, exclua e crie um novo anúncio.
-              </p>
-            </>
-          ) : (
-            <div className="mt-5 space-y-4">
-              {selectedPhotos.length > 0 && (
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  {selectedPhotos.map((photo, idx) => (
-                    <div
-                      key={photo.id}
-                      className="flex flex-col overflow-hidden rounded-xl border border-white/[0.1] bg-[#090A0D]"
-                    >
-                      <div className="flex aspect-[16/10] w-full items-center justify-center bg-[#090A0D] p-1">
-                        <SafeImage
-                          src={photo.previewUrl}
-                          alt={`Pré-visualização foto ${idx + 1}`}
-                          className="h-full w-full object-contain"
-                        />
-                      </div>
-                      <div className="flex items-center justify-between gap-2 border-t border-white/[0.08] bg-[#12141A] px-3 py-2.5">
-                        <div className="min-w-0">
-                          <p className="text-xs font-semibold text-white truncate">
-                            {idx === 0 ? 'Foto 1 · Capa' : `Foto ${idx + 1}`}
-                          </p>
-                          <p className="text-[11px] text-[#8B92A5] truncate">{photo.file.name}</p>
-                        </div>
-
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          {idx > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => makeCoverPhoto(photo.id)}
-                              title="Definir como foto principal (capa)"
-                              className="inline-flex h-8 items-center gap-1 rounded border border-white/[0.1] bg-[#1A1D24] px-2 text-[11px] font-semibold text-[#D1D5DB] hover:text-white cursor-pointer"
-                            >
-                              <Star className="h-3 w-3 text-amber-400" />
-                              Capa
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => removePhoto(photo.id)}
-                            aria-label={`Remover foto ${idx + 1}`}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded border border-[#EE2B3B]/30 bg-[#EE2B3B]/10 text-[#FCA5A5] hover:bg-[#EE2B3B]/20 cursor-pointer"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
+          <div className="mt-5">
+            {photoPreviewUrl ? (
+              <div className="max-w-xl overflow-hidden rounded-xl border border-white/[0.1] bg-[#090A0D]">
+                <div className="flex aspect-[16/10] w-full items-center justify-center bg-[#090A0D] p-2">
+                  <SafeImage
+                    src={photoPreviewUrl}
+                    alt={categoryMeta.photoTitle}
+                    className="h-full w-full object-contain"
+                  />
                 </div>
-              )}
-
-              {selectedPhotos.length < MAX_PHOTOS && (
-                <label
-                  htmlFor="upload-vehicle-photos"
-                  className={`flex flex-col items-center justify-center rounded-xl border border-dashed px-6 py-9 text-center transition-colors cursor-pointer ${
-                    photoError
-                      ? 'border-[#EE2B3B]/70 bg-[#EE2B3B]/5'
-                      : 'border-white/[0.16] bg-[#0E0F12] hover:border-[#EE2B3B]/60 hover:bg-[#13151B]'
-                  }`}
-                >
-                  <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-[#1A1D24] text-[#D1D5DB]">
-                    <ImagePlus className="h-5 w-5" />
-                  </div>
-                  <p className="mt-3 text-sm font-semibold text-white">
-                    {selectedPhotos.length === 0
-                      ? 'Enviar foto do veículo (1 obrigatória, até 3 fotos)'
-                      : `Adicionar mais fotos (${MAX_PHOTOS - selectedPhotos.length} ${
-                          MAX_PHOTOS - selectedPhotos.length === 1 ? 'vaga restante' : 'vagas restantes'
-                        })`}
-                  </p>
-                  <p className="mt-1 text-xs text-[#8B92A5]">
-                    Você pode incluir print do carro, documento do jogo ou detalhes do tuning
-                  </p>
-                  <span className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#16181D] px-4 py-2 text-xs font-semibold text-white">
-                    <Upload className="h-3.5 w-3.5" />
-                    Selecionar {selectedPhotos.length === 0 ? 'imagens' : 'mais imagens'}
+                <div className="flex items-center justify-between gap-3 border-t border-white/[0.08] bg-[#12141A] px-4 py-2.5">
+                  <span className="truncate text-xs text-[#C4C9D4]">
+                    {photoFile?.name || 'Foto anexada ao anúncio'}
                   </span>
-                </label>
-              )}
+                  {!isEditMode && (
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="text-xs font-semibold text-[#EE2B3B] hover:text-[#FF4D5E] whitespace-nowrap cursor-pointer"
+                      >
+                        Trocar foto
+                      </button>
+                      <button
+                        type="button"
+                        onClick={clearPhoto}
+                        aria-label="Remover foto"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded border border-[#EE2B3B]/30 bg-[#EE2B3B]/10 text-[#FCA5A5] hover:bg-[#EE2B3B]/20 cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <label
+                htmlFor="upload-single-photo"
+                className={`flex max-w-xl flex-col items-center justify-center rounded-xl border border-dashed px-6 py-10 text-center transition-colors cursor-pointer ${
+                  photoError
+                    ? 'border-[#EE2B3B]/70 bg-[#EE2B3B]/5'
+                    : 'border-white/[0.16] bg-[#0E0F12] hover:border-[#EE2B3B]/60 hover:bg-[#13151B]'
+                }`}
+              >
+                <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-[#1A1D24] text-[#D1D5DB]">
+                  <ImagePlus className="h-5 w-5" />
+                </div>
+                <p className="mt-3 text-sm font-semibold text-white">{categoryMeta.photoTitle}</p>
+                <p className="mt-1 text-xs text-[#8B92A5]">{categoryMeta.photoSubtitle}</p>
+                <span className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#16181D] px-4 py-2 text-xs font-semibold text-white">
+                  <Upload className="h-3.5 w-3.5" />
+                  Selecionar foto
+                </span>
+              </label>
+            )}
 
-              <input
-                ref={fileInputRef}
-                id="upload-vehicle-photos"
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                multiple
-                onChange={(e) => void handlePhotosPick(e.target.files)}
-                className="sr-only"
-              />
+            <input
+              ref={fileInputRef}
+              id="upload-single-photo"
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              disabled={isEditMode}
+              onChange={(e) => void handlePhotoPick(e.target.files)}
+              className="sr-only"
+            />
 
-              {photoError && <p className="text-xs text-[#FCA5A5]">{photoError}</p>}
-            </div>
-          )}
+            {photoError && <p className="mt-2 text-xs text-[#FCA5A5]">{photoError}</p>}
+          </div>
         </section>
 
         {/* Bloco 3: Preços no Jogo e WhatsApp */}
@@ -514,7 +473,7 @@ export function SellVehicleScreen({
           <h2 className="text-base font-bold text-white">3. Preço no jogo e contato</h2>
           <p className="mt-1 text-xs text-[#9CA3AF]">
             Preencha pelo menos um valor (KK ou PX). Você pode informar ambos para facilitar a
-            venda.
+            negociação.
           </p>
 
           <div className="mt-5 grid gap-5 sm:grid-cols-2">
@@ -605,8 +564,8 @@ export function SellVehicleScreen({
         {/* Aviso de expiração automática e botões de ação */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2">
           <p className="text-xs text-[#8B92A5]">
-            Você poderá editar ou excluir seu anúncio quando quiser. Anúncios não vendidos são
-            removidos automaticamente após 90 dias.
+            Você poderá editar ou excluir seu anúncio quando quiser. Anúncios não vendidos expiram
+            automaticamente após 90 dias.
           </p>
           <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-3 shrink-0">
             <button
@@ -630,7 +589,7 @@ export function SellVehicleScreen({
               ) : (
                 <>
                   <CheckCircle2 className="h-4 w-4" />
-                  {isEditMode ? 'Salvar alterações' : 'Publicar anúncio na vitrine'}
+                  {isEditMode ? 'Salvar alterações' : 'Publicar anúncio'}
                 </>
               )}
             </button>

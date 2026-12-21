@@ -67,7 +67,7 @@ service cloud.firestore {
       return isValidStorageHttpsUrl(url) || isValidInlineRasterImage(url);
     }
 
-    // Valida estritamente 1 a 3 fotos no array `photos` sem loops (bloqueia SVG, HTML e >320 KB em todos os índices)
+    // Valida 1 foto obrigatória em novos anúncios (mantém 1..3 em updates para compatibilidade com legados)
     function isValidPhotosList(photos) {
       return photos is list &&
              photos.size() >= 1 &&
@@ -75,6 +75,19 @@ service cloud.firestore {
              isValidMediaSource(photos[0]) &&
              (photos.size() < 2 || isValidMediaSource(photos[1])) &&
              (photos.size() < 3 || isValidMediaSource(photos[2]));
+    }
+
+    // Lista sincronizada com AVAILABLE_CITIES em src/config.ts
+    function isValidCity(city) {
+      return city is string &&
+             city.size() >= 2 &&
+             city.size() <= 50 &&
+             city in ['Barry'];
+    }
+
+    function isValidCategory(category) {
+      return category is string &&
+             category in ['carros', 'armas', 'empresas'];
     }
 
     function isValidOptionalPrice(val, minVal, maxVal) {
@@ -129,6 +142,8 @@ service cloud.firestore {
                'id',
                'ownerId',
                'ownerName',
+               'city',
+               'category',
                'modelName',
                'details',
                'photos',
@@ -147,6 +162,8 @@ service cloud.firestore {
              isValidId(data.ownerId) &&
              (data.ownerId == request.auth.uid || isAdmin()) &&
              data.ownerName is string && data.ownerName.size() >= 2 && data.ownerName.size() <= 60 &&
+             (!data.keys().hasAny(['city']) || isValidCity(data.city)) &&
+             (!data.keys().hasAny(['category']) || isValidCategory(data.category)) &&
              data.modelName is string && data.modelName.size() >= 2 && data.modelName.size() <= 80 &&
              data.details is string && data.details.size() <= 500 &&
              (
@@ -220,8 +237,12 @@ service cloud.firestore {
                        isVerifiedUser() &&
                        isValidId(listingId) &&
                        isValidListing(incoming()) &&
-                       incoming().keys().hasAny(['photos']) &&
-                       isValidPhotosList(incoming().photos) &&
+                       incoming().keys().hasAll(['photos', 'city', 'category']) &&
+                       incoming().photos is list &&
+                       incoming().photos.size() == 1 &&
+                       isValidMediaSource(incoming().photos[0]) &&
+                       isValidCity(incoming().city) &&
+                       isValidCategory(incoming().category) &&
                        incoming().id == listingId &&
                        incoming().ownerId == request.auth.uid &&
                        incoming().status == 'active' &&
@@ -241,13 +262,15 @@ service cloud.firestore {
                        incoming().id == existing().id &&
                        incoming().ownerId == existing().ownerId &&
                        incoming().createdAt == existing().createdAt &&
+                       (!existing().keys().hasAny(['city']) || (incoming().keys().hasAny(['city']) && incoming().city == existing().city)) &&
+                       (!existing().keys().hasAny(['category']) || (incoming().keys().hasAny(['category']) && incoming().category == existing().category)) &&
                        (!existing().keys().hasAny(['photos']) || (incoming().keys().hasAny(['photos']) && incoming().photos == existing().photos)) &&
                        (!existing().keys().hasAny(['carPhotoUrl']) || (incoming().keys().hasAny(['carPhotoUrl']) && incoming().carPhotoUrl == existing().carPhotoUrl)) &&
                        (!existing().keys().hasAny(['documentPhotoUrl']) || (incoming().keys().hasAny(['documentPhotoUrl']) && incoming().documentPhotoUrl == existing().documentPhotoUrl)) &&
                        incoming().documentVerified == existing().documentVerified &&
                        incoming().updatedAt == request.time &&
                        (
-                         // Action 1: Dono edita dados/preços do anúncio ativo (expiresAt e fotos imutáveis)
+                         // Action 1: Dono edita dados/preços do anúncio ativo (city, category, expiresAt e fotos imutáveis)
                          (
                            existing().ownerId == request.auth.uid &&
                            incoming().status == 'active' &&

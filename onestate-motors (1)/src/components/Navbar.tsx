@@ -1,20 +1,25 @@
 import { useState } from 'react';
-import { LogOut, Menu, X } from 'lucide-react';
+import { ChevronDown, LogOut, MapPin, Menu, X } from 'lucide-react';
+import type { CityName } from '../config';
 import type { AppView, UserSession } from '../types';
 
 interface NavbarProps {
   session: UserSession;
+  selectedCity: CityName;
   activeView: AppView;
   myListingsCount: number;
   onNavigate: (view: AppView) => void;
+  onOpenCitySelector: () => void;
   onLogout: () => void;
 }
 
 export function Navbar({
   session,
+  selectedCity,
   activeView,
   myListingsCount,
   onNavigate,
+  onOpenCitySelector,
   onLogout,
 }: NavbarProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -22,7 +27,7 @@ export function Navbar({
   const navItems: { id: AppView; label: string }[] = [
     { id: 'hub', label: 'Início' },
     { id: 'buy', label: 'Comprar' },
-    { id: 'sell', label: 'Anunciar' },
+    { id: 'sell', label: 'Vender' },
     {
       id: 'my-listings',
       label: myListingsCount > 0 ? `Meus Anúncios (${myListingsCount})` : 'Meus Anúncios',
@@ -36,7 +41,7 @@ export function Navbar({
 
   return (
     <header className="sticky top-0 z-40 border-b border-white/[0.08] bg-[#0E0F12]/95 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-8 px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 lg:gap-8 px-4 sm:px-6 lg:px-8">
         {/* Zona 1: Marca (elemento único em uma linha) */}
         <button
           type="button"
@@ -47,7 +52,7 @@ export function Navbar({
         </button>
 
         {/* Zona 2: Links de navegação limpos */}
-        <nav aria-label="Navegação principal" className="hidden md:flex items-center gap-7">
+        <nav aria-label="Navegação principal" className="hidden md:flex items-center gap-6 lg:gap-7">
           {navItems.map((item) => {
             const isActive = activeView === item.id;
             return (
@@ -68,18 +73,33 @@ export function Navbar({
           })}
         </nav>
 
-        {/* Zona 3: Ação principal (Sair) + gatilho mobile */}
-        <div className="flex items-center gap-3 shrink-0">
-          <span className="hidden lg:inline-flex items-center gap-1.5 max-w-[200px] truncate text-xs text-[#9CA3AF]">
+        {/* Zona 3: Indicador discreto de cidade + Ação principal (Sair) + gatilho mobile */}
+        <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenCitySelector}
+            title="Clique para trocar de cidade"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#16181D] px-2.5 sm:px-3 text-xs font-medium text-[#D1D5DB] transition-colors hover:border-white/20 hover:text-white whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <MapPin className="h-3.5 w-3.5 text-[#EE2B3B] shrink-0" />
+            <span>
+              <span className="hidden sm:inline text-[#9CA3AF]">Cidade: </span>
+              <strong className="font-semibold text-white">{selectedCity}</strong>
+            </span>
+            <ChevronDown className="h-3.5 w-3.5 text-[#8B92A5] shrink-0" />
+          </button>
+
+          <span className="hidden xl:inline-flex items-center gap-1.5 max-w-[160px] truncate text-xs text-[#9CA3AF]">
             <span className="truncate">{session.displayName}</span>
             {session.isAdmin && (
               <span className="font-semibold text-[#EE2B3B] shrink-0">· Admin</span>
             )}
           </span>
+
           <button
             type="button"
             onClick={onLogout}
-            className="hidden md:inline-flex items-center gap-2 rounded-lg border border-white/[0.1] bg-[#16181D] px-4 py-2 text-xs font-semibold text-[#E5E7EB] transition-colors hover:border-white/20 hover:bg-[#1E2128] hover:text-white whitespace-nowrap shrink-0 cursor-pointer"
+            className="hidden md:inline-flex h-9 items-center gap-2 rounded-lg border border-white/[0.1] bg-[#16181D] px-3.5 text-xs font-semibold text-[#E5E7EB] transition-colors hover:border-white/20 hover:bg-[#1E2128] hover:text-white whitespace-nowrap shrink-0 cursor-pointer"
           >
             <LogOut className="h-3.5 w-3.5" />
             Sair
@@ -90,7 +110,7 @@ export function Navbar({
             onClick={() => setMobileMenuOpen((prev) => !prev)}
             aria-label={mobileMenuOpen ? 'Fechar menu' : 'Abrir menu'}
             aria-expanded={mobileMenuOpen}
-            className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-white/[0.08] bg-[#16181D] text-white md:hidden"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-white/[0.08] bg-[#16181D] text-white md:hidden"
           >
             {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
@@ -100,8 +120,20 @@ export function Navbar({
       {/* Menu responsivo mobile */}
       {mobileMenuOpen && (
         <div className="border-t border-white/[0.08] bg-[#12141A] px-4 py-4 md:hidden">
-          <div className="mb-3 pb-3 border-b border-white/[0.06] text-xs text-[#9CA3AF]">
-            Conectado como <span className="font-semibold text-white">{session.displayName}</span>
+          <div className="mb-3 pb-3 border-b border-white/[0.06] flex items-center justify-between gap-2 text-xs text-[#9CA3AF]">
+            <span className="truncate">
+              Conectado como <span className="font-semibold text-white">{session.displayName}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onOpenCitySelector();
+              }}
+              className="text-xs font-semibold text-[#EE2B3B] whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Trocar cidade
+            </button>
           </div>
           <div className="flex flex-col gap-1">
             {navItems.map((item) => {

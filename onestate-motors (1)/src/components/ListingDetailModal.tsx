@@ -13,6 +13,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { getCategoryMeta } from '../config';
 import { getListingRemainingDays } from '../services/listingsService';
 import type { UserSession, VehicleListing } from '../types';
 import {
@@ -58,6 +59,7 @@ export function ListingDetailModal({
   const isOwner = listing.ownerId === session.uid;
   const canDelete = isOwner || session.isAdmin;
   const remainingDays = getListingRemainingDays(listing);
+  const categoryMeta = getCategoryMeta(listing.category);
 
   const whatsappUrl = buildWhatsAppLink(
     listing.whatsappDigits,
@@ -146,16 +148,22 @@ export function ListingDetailModal({
             <p className="mt-0.5 text-xs text-[#9CA3AF]">
               Anunciado por <span className="text-[#E5E7EB] font-medium">{listing.ownerName}</span>
               <span className="mx-2 text-white/25">·</span>
-              <span className="tabular-nums">
-                {photos.length} {photos.length === 1 ? 'foto' : 'fotos'}
-              </span>
+              <span className="text-[#D1D5DB]">{listing.city}</span>
+              <span className="mx-2 text-white/25">·</span>
+              <span>{categoryMeta.label}</span>
+              {photos.length > 1 && (
+                <>
+                  <span className="mx-2 text-white/25">·</span>
+                  <span className="tabular-nums">{photos.length} fotos</span>
+                </>
+              )}
             </p>
           </div>
 
           <button
             type="button"
             onClick={onClose}
-            aria-label="Fechar detalhes do veículo"
+            aria-label="Fechar detalhes do anúncio"
             className="flex h-10 w-10 items-center justify-center rounded-lg border border-white/[0.08] bg-[#0E0F12] text-[#9CA3AF] transition-colors hover:text-white shrink-0 cursor-pointer"
           >
             <X className="h-5 w-5" />
@@ -307,7 +315,7 @@ export function ListingDetailModal({
             <div className="mt-6 border-t border-white/[0.08] pt-5 space-y-2.5">
               {listing.status === 'sold' ? (
                 <div className="flex h-12 w-full items-center justify-center rounded-xl border border-white/10 bg-[#232732] text-sm font-bold text-[#9CA3AF]">
-                  Veículo já marcado como vendido
+                  Anúncio já marcado como vendido
                 </div>
               ) : !whatsappUrl ? (
                 <div className="flex h-12 w-full items-center justify-center rounded-xl border border-[#EE2B3B]/30 bg-[#EE2B3B]/10 text-xs font-semibold text-[#FCA5A5]">

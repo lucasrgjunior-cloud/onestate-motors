@@ -13,7 +13,15 @@ import {
   type DocumentData,
 } from 'firebase/firestore';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
-import { db, LISTING_EXPIRATION_MS, storage } from '../config';
+import {
+  db,
+  DEFAULT_CATEGORY,
+  DEFAULT_CITY,
+  isAvailableCity,
+  isValidCategoryValue,
+  LISTING_EXPIRATION_MS,
+  storage,
+} from '../config';
 import type {
   CreateListingPayload,
   UpdateListingPayload,
@@ -96,10 +104,18 @@ function mapFirestoreListing(id: string, data: DocumentData): VehicleListing {
       ? rawPhotos
       : [legacyCar, legacyDoc].filter((item) => item.length > 0).slice(0, 3);
 
+  const resolvedCity =
+    typeof data.city === 'string' && isAvailableCity(data.city) ? data.city : DEFAULT_CITY;
+  const resolvedCategory = isValidCategoryValue(data.category)
+    ? data.category
+    : DEFAULT_CATEGORY;
+
   return {
     id,
     ownerId: String(data.ownerId || ''),
     ownerName: String(data.ownerName || 'Vendedor'),
+    city: resolvedCity,
+    category: resolvedCategory,
     modelName: String(data.modelName || ''),
     details: String(data.details || ''),
     photos,
@@ -340,19 +356,18 @@ async function uploadImageWithTimeout(
 async function resolveCloudImageSource(
   file: File,
   uid: string,
-  listingId: string,
-  slotIndex: number
+  listingId: string
 ): Promise<string> {
   const useExternalStorage = import.meta.env.VITE_USE_FIREBASE_STORAGE === 'true';
   if (useExternalStorage && storage) {
     try {
-      return await uploadImageWithTimeout(file, uid, listingId, slotIndex);
+      return await uploadImageWithTimeout(file, uid, listingId, 0);
     } catch {
-      // Fallback automático para JPEG limpo e otimizado no Firestore
+      // Fallback automático para WebP/JPEG otimizado no Firestore
     }
   }
-  // 3 fotos × até 210 KB = máx ~630 KB por documento (com folga abaixo do limite de 1 MB do Firestore)
-  return compressImageToSafeDataUrl(file, 1200, 210_000);
+  // 1 foto otimizada: largura/altura máx. 800px, WebP/JPEG qualidade 0.7 (<= 160 KB)
+  return compressImageToSafeDataUrl(file, 800, 160_000);
 }
 
 export interface CreateListingResult {
@@ -366,25 +381,27 @@ export async function createVehicleListing(
 ): Promise<CreateListingResult> {
   const normalized = validateAndNormalizeListingFields(payload);
 
-  if (!Array.isArray(payload.photoFiles) || payload.photoFiles.length < 1) {
-    throw new Error('Envie pelo menos 1 foto do veículo para publicar o anúncio.');
+  if (!isAvailableCity(payload.city)) {
+    throw new Error('Selecione uma cidade válida antes de publicar.');
   }
-  if (payload.photoFiles.length > 3) {
-    throw new Error('Você pode enviar no máximo 3 fotos por anúncio.');
+  if (!isValidCategoryValue(payload.category)) {
+    throw new Error('Selecione uma categoria válida (Carros, Armas ou Empresas).');
   }
-
-  for (let i = 0; i < payload.photoFiles.length; i++) {
-    const check = await validateImageFile(payload.photoFiles[i]);
-    if (!check.valid) {
-      throw new Error(`Foto ${i + 1}: ${check.error}`);
-    }
+  if (!payload.photoFile) {
+    throw new Error('Envie 1 foto obrigatória para publicar o anúncio.');
   }
 
-  const listingId = generateSafeId('car');
+  const check = await validateImageFile(payload.photoFile);
+  if (!check.valid) {
+    throw new Error(check.error || 'Imagem inválida. Envie JPG, PNG ou WebP (máx. 5 MB).');
+  }
+
+  const listingId = generateSafeId('item');
   const nowMs = Date.now();
   const expiresAtMs = nowMs + LISTING_EXPIRATION_MS;
   const rawOwnerName = sanitizeText(session.displayName, FIELD_LIMITS.displayNameMax);
-  const safeOwnerName = rawOwnerName.length >= FIELD_LIMITS.displayNameMin ? rawOwnerName : 'Piloto OneState';
+  const safeOwnerName =
+    rawOwnerName.length >= FIELD_LIMITS.displayNameMin ? rawOwnerName : 'Piloto OneState';
 
   // Persistência obrigatória no Firestore para usuários autenticados no Firebase
   if (session.authMode === 'firebase') {
@@ -397,11 +414,8 @@ export async function createVehicleListing(
       throw new Error('Banco de dados Firestore indisponível. Verifique a configuração do Firebase.');
     }
 
-    const photos = await Promise.all(
-      payload.photoFiles.map((file, idx) =>
-        resolveCloudImageSource(file, session.uid, listingId, idx)
-      )
-    );
+    const photoUrl = await resolveCloudImageSource(payload.photoFile, session.uid, listingId);
+    const photos = [photoUrl];
 
     const docPath = `listings/${listingId}`;
     const docRef = doc(db, 'listings', listingId);
@@ -410,6 +424,8 @@ export async function createVehicleListing(
       id: listingId,
       ownerId: session.uid,
       ownerName: safeOwnerName,
+      city: payload.city,
+      category: payload.category,
       modelName: normalized.modelName,
       details: normalized.details,
       photos,
@@ -434,10 +450,12 @@ export async function createVehicleListing(
         id: listingId,
         ownerId: session.uid,
         ownerName: safeOwnerName,
+        city: payload.city,
+        category: payload.category,
         ...normalized,
         photos,
-        carPhotoUrl: photos[0] || '',
-        documentPhotoUrl: photos[1] || '',
+        carPhotoUrl: photoUrl,
+        documentPhotoUrl: '',
         status: 'active',
         documentVerified: true,
         createdAtMs: nowMs,
@@ -450,17 +468,20 @@ export async function createVehicleListing(
   }
 
   // Modo demonstração offline em memória (apenas se Firebase não estiver configurado)
-  const localPhotos = payload.photoFiles.map((file) => URL.createObjectURL(file));
+  const localPhotoUrl = URL.createObjectURL(payload.photoFile);
+  const localPhotos = [localPhotoUrl];
 
   const localListing: VehicleListing = {
     id: listingId,
     ownerId: session.uid,
     ownerName: safeOwnerName,
+    city: payload.city,
+    category: payload.category,
     modelName: normalized.modelName,
     details: normalized.details,
     photos: localPhotos,
-    carPhotoUrl: localPhotos[0] || '',
-    documentPhotoUrl: localPhotos[1] || '',
+    carPhotoUrl: localPhotoUrl,
+    documentPhotoUrl: '',
     priceKK: normalized.priceKK,
     pricePX: normalized.pricePX,
     whatsappDigits: normalized.whatsappDigits,

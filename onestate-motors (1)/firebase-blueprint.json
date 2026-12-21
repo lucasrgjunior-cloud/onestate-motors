@@ -63,20 +63,30 @@
           "minLength": 2,
           "maxLength": 60
         },
+        "city": {
+          "type": "string",
+          "enum": ["Barry"],
+          "description": "Game city where the listing is available (legacy listings without city default to Barry)."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["carros", "armas", "empresas"],
+          "description": "Marketplace category (legacy listings without category default to carros)."
+        },
         "modelName": {
           "type": "string",
-          "description": "Vehicle name and model (e.g., Ferrari 488 Pista, Honda Civic Type R).",
+          "description": "Vehicle model, weapon name, or business name.",
           "minLength": 2,
           "maxLength": 80
         },
         "details": {
           "type": "string",
-          "description": "Optional seller notes about tuning, server, or state.",
+          "description": "Optional seller notes about tuning, condition, location, or description.",
           "maxLength": 500
         },
         "photos": {
           "type": "array",
-          "description": "1 to 3 validated Firebase Storage HTTPS URLs or compressed raster JPEG/WebP data URIs (<= 320 KB each; SVG and third-party URLs blocked)."
+          "description": "Single required compressed WebP/JPEG photo (<= 800px, quality 0.7) or Firebase Storage HTTPS URL for new listings (legacy documents may hold up to 3)."
         },
         "carPhotoUrl": {
           "type": "string",
@@ -134,6 +144,8 @@
         "id",
         "ownerId",
         "ownerName",
+        "city",
+        "category",
         "modelName",
         "details",
         "photos",
