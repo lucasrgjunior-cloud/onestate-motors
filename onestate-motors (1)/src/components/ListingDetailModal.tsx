@@ -141,7 +141,7 @@ export function ListingDetailModal({
           <div className="min-w-0">
             <h2
               id="listing-modal-title"
-              className="truncate text-lg sm:text-xl font-extrabold tracking-tight text-white"
+              className="break-words text-lg sm:text-xl font-extrabold tracking-tight text-white leading-snug"
             >
               {listing.modelName}
             </h2>

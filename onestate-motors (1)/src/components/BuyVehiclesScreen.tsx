@@ -6,10 +6,10 @@ import {
   Crosshair,
   Images,
   LayoutGrid,
+  List,
   MapPin,
   Pencil,
   PlusCircle,
-  Rows3,
   Search,
   Trash2,
   X,
@@ -25,7 +25,7 @@ import type { CurrencyFilter, SortOption, UserSession, VehicleListing } from '..
 import { formatPriceKK, formatPricePX } from '../utils/security';
 import { SafeImage } from './SafeImage';
 
-type CatalogViewMode = 'standard' | 'grid';
+type CatalogViewMode = 'grid' | 'feed';
 
 const CATEGORY_ICONS: Record<ListingCategory, typeof CarFront> = {
   carros: CarFront,
@@ -151,7 +151,7 @@ export function BuyVehiclesScreen({
   const hasActiveFilters = searchQuery.trim().length > 0 || currencyFilter !== 'all';
 
   return (
-    <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+    <main className="mx-auto max-w-7xl px-3 py-6 sm:px-6 sm:py-8 lg:px-8">
       {/* Cabeçalho da vitrine */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
@@ -193,12 +193,15 @@ export function BuyVehiclesScreen({
         </button>
       </div>
 
-      {/* Abas rápidas de Categoria (Carros, Armas, Empresas) */}
-      <section aria-label="Alternar categoria" className="mt-6">
+      {/* Abas de Categoria (Carros, Armas, Empresas) + Alternador de Visualização (Grade / Lista) */}
+      <section
+        aria-label="Categorias e modo de visualização"
+        className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between"
+      >
         <div
           role="tablist"
           aria-label="Categorias do marketplace"
-          className="grid grid-cols-3 gap-2 sm:inline-flex sm:items-center sm:gap-2 rounded-xl border border-white/[0.08] bg-[#16181D] p-1.5"
+          className="grid grid-cols-3 gap-1.5 sm:inline-flex sm:items-center sm:gap-1.5 rounded-xl border border-white/[0.08] bg-[#16181D] p-1"
         >
           {LISTING_CATEGORIES.map((cat) => {
             const Icon = CATEGORY_ICONS[cat.id];
@@ -212,16 +215,16 @@ export function BuyVehiclesScreen({
                 role="tab"
                 aria-selected={active}
                 onClick={() => onSelectCategory(cat.id)}
-                className={`inline-flex min-h-[42px] items-center justify-center gap-2 rounded-lg px-3.5 sm:px-5 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 sm:gap-2 rounded-lg px-2 sm:px-4 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                   active
                     ? 'bg-[#EE2B3B] text-white'
                     : 'text-[#9CA3AF] hover:bg-white/[0.04] hover:text-white'
                 }`}
               >
-                <Icon className="h-4 w-4 shrink-0" />
+                <Icon className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
                 <span>{cat.label}</span>
                 <span
-                  className={`font-mono text-[11px] tabular-nums ${
+                  className={`font-mono text-[10px] sm:text-[11px] tabular-nums ${
                     active ? 'text-white/90' : 'text-[#6B7280]'
                   }`}
                 >
@@ -231,12 +234,48 @@ export function BuyVehiclesScreen({
             );
           })}
         </div>
+
+        {/* Botão compacto para alternar entre Grade (3 colunas) e Lista / Feed vertical */}
+        <div
+          role="group"
+          aria-label="Alternar modo de visualização"
+          className="inline-flex self-end sm:self-auto items-center gap-1 rounded-xl border border-white/[0.08] bg-[#16181D] p-1 shrink-0"
+        >
+          <button
+            type="button"
+            aria-pressed={viewMode === 'grid'}
+            onClick={() => setViewMode('grid')}
+            title="Grade de miniaturas (3 por linha)"
+            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              viewMode === 'grid'
+                ? 'bg-[#232732] text-white'
+                : 'text-[#9CA3AF] hover:text-white'
+            }`}
+          >
+            <LayoutGrid className="h-4 w-4 shrink-0" />
+            <span>Grade</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={viewMode === 'feed'}
+            onClick={() => setViewMode('feed')}
+            title="Lista / Feed vertical"
+            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              viewMode === 'feed'
+                ? 'bg-[#232732] text-white'
+                : 'text-[#9CA3AF] hover:text-white'
+            }`}
+          >
+            <List className="h-4 w-4 shrink-0" />
+            <span>Lista</span>
+          </button>
+        </div>
       </section>
 
-      {/* Barra de busca, filtros e alternador de visualização */}
+      {/* Barra de busca, filtro de moeda e ordenação */}
       <section
-        aria-label="Busca, filtros e modo de visualização"
-        className="mt-4 rounded-2xl border border-white/[0.08] bg-[#16181D] p-4"
+        aria-label="Busca e filtros"
+        className="mt-3.5 rounded-2xl border border-white/[0.08] bg-[#16181D] p-3.5 sm:p-4"
       >
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
           {/* Busca */}
@@ -262,28 +301,28 @@ export function BuyVehiclesScreen({
             )}
           </div>
 
-          {/* Filtro por moeda */}
-          <div className="flex items-center gap-1 rounded-lg bg-[#0E0F12] p-1 border border-white/[0.08] shrink-0">
-            {filterTabs.map((tab) => {
-              const active = currencyFilter === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setCurrencyFilter(tab.id)}
-                  className={`flex-1 lg:flex-none min-h-[38px] rounded-md px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    active ? 'bg-[#EE2B3B] text-white' : 'text-[#9CA3AF] hover:text-white'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+            {/* Filtro por moeda */}
+            <div className="flex items-center gap-1 rounded-lg bg-[#0E0F12] p-1 border border-white/[0.08] shrink-0">
+              {filterTabs.map((tab) => {
+                const active = currencyFilter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setCurrencyFilter(tab.id)}
+                    className={`flex-1 sm:flex-none min-h-[38px] rounded-md px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      active ? 'bg-[#EE2B3B] text-white' : 'text-[#9CA3AF] hover:text-white'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
 
-          {/* Ordenação + Seletor Grade / Detalhado */}
-          <div className="flex items-center gap-2.5 shrink-0">
-            <div className="relative flex-1 sm:flex-none sm:w-44">
+            {/* Ordenação */}
+            <div className="relative sm:w-44 shrink-0">
               <ArrowUpDown className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B7280]" />
               <select
                 aria-label="Ordenar anúncios"
@@ -296,74 +335,55 @@ export function BuyVehiclesScreen({
                 <option value="lowest-px">Menor preço (PX)</option>
               </select>
             </div>
-
-            <div
-              role="group"
-              aria-label="Modo de visualização"
-              className="flex items-center gap-1 rounded-lg border border-white/[0.08] bg-[#0E0F12] p-1 shrink-0"
-            >
-              <button
-                type="button"
-                aria-pressed={viewMode === 'grid'}
-                onClick={() => setViewMode('grid')}
-                title="Visualização em grade (mais anúncios na tela)"
-                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  viewMode === 'grid'
-                    ? 'bg-[#232732] text-white'
-                    : 'text-[#9CA3AF] hover:text-white'
-                }`}
-              >
-                <LayoutGrid className="h-4 w-4 shrink-0" />
-                <span>Grade</span>
-              </button>
-              <button
-                type="button"
-                aria-pressed={viewMode === 'standard'}
-                onClick={() => setViewMode('standard')}
-                title="Visualização ampliada (fotos maiores e mais detalhes)"
-                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  viewMode === 'standard'
-                    ? 'bg-[#232732] text-white'
-                    : 'text-[#9CA3AF] hover:text-white'
-                }`}
-              >
-                <Rows3 className="h-4 w-4 shrink-0" />
-                <span>Detalhado</span>
-              </button>
-            </div>
           </div>
         </div>
       </section>
 
       {/* Estado de Carregamento */}
       {isLoading ? (
-        <section
-          aria-label="Carregando anúncios"
-          className={
-            viewMode === 'grid'
-              ? 'mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
-              : 'mt-7 grid gap-6 lg:grid-cols-2'
-          }
-        >
-          {Array.from({ length: viewMode === 'grid' ? 8 : 4 }).map((_, idx) => (
-            <div
-              key={idx}
-              className="overflow-hidden rounded-2xl border border-white/[0.06] bg-[#16181D] animate-pulse"
-            >
-              <div className="aspect-[16/10] w-full bg-[#1E2128]" />
-              <div className={viewMode === 'grid' ? 'p-3.5 space-y-2' : 'p-5 space-y-3'}>
-                <div className="h-4 w-3/4 rounded bg-[#232732]" />
-                <div className="h-3 w-1/2 rounded bg-[#1E2128]" />
-                <div className="pt-2 flex gap-2">
-                  <div className="h-6 w-16 rounded bg-[#232732]" />
-                  <div className="h-6 w-16 rounded bg-[#1E2128]" />
+        viewMode === 'grid' ? (
+          <section
+            aria-label="Carregando anúncios"
+            className="mt-5 grid grid-cols-3 gap-2 sm:gap-3 lg:gap-4"
+          >
+            {Array.from({ length: 9 }).map((_, idx) => (
+              <div
+                key={idx}
+                className="overflow-hidden rounded-xl border border-white/[0.06] bg-[#16181D] animate-pulse"
+              >
+                <div className="aspect-square w-full bg-[#1E2128]" />
+                <div className="p-2 sm:p-3 space-y-1.5">
+                  <div className="h-3 sm:h-4 w-4/5 rounded bg-[#232732]" />
+                  <div className="h-3 sm:h-4 w-1/2 rounded bg-[#1E2128]" />
                 </div>
               </div>
-            </div>
-          ))}
-        </section>
+            ))}
+          </section>
+        ) : (
+          <section
+            aria-label="Carregando anúncios"
+            className="mt-6 mx-auto max-w-3xl space-y-5"
+          >
+            {Array.from({ length: 4 }).map((_, idx) => (
+              <div
+                key={idx}
+                className="overflow-hidden rounded-2xl border border-white/[0.06] bg-[#16181D] animate-pulse"
+              >
+                <div className="aspect-[16/10] w-full bg-[#1E2128]" />
+                <div className="p-5 space-y-3">
+                  <div className="h-5 w-2/3 rounded bg-[#232732]" />
+                  <div className="h-3 w-1/3 rounded bg-[#1E2128]" />
+                  <div className="pt-2 flex gap-2">
+                    <div className="h-7 w-20 rounded bg-[#232732]" />
+                    <div className="h-7 w-20 rounded bg-[#1E2128]" />
+                  </div>
+                </div>
+              </div>
+            ))}
+          </section>
+        )
       ) : filteredListings.length === 0 ? (
-        <div className="mt-10 flex flex-col items-center justify-center rounded-2xl border border-white/[0.08] bg-[#16181D] px-6 py-16 text-center">
+        <div className="mt-8 flex flex-col items-center justify-center rounded-2xl border border-white/[0.08] bg-[#16181D] px-6 py-16 text-center">
           <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-[#232732] text-[#9CA3AF]">
             <ActiveCategoryIcon className="h-7 w-7" />
           </div>
@@ -407,116 +427,80 @@ export function BuyVehiclesScreen({
           )}
         </div>
       ) : viewMode === 'grid' ? (
-        /* Visualização em Grade (mais anúncios na tela com foto inteira sem cortes) */
+        /* Visualização em Grade Fixa (3 miniaturas por linha, compacta e alinhada em mobile e desktop) */
         <section
-          aria-label={`Vitrine de ${categoryMeta.label} em grade`}
-          className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+          aria-label={`Vitrine de ${categoryMeta.label} em grade de 3 colunas`}
+          className="mt-5 grid grid-cols-3 gap-2 sm:gap-3 lg:gap-4"
         >
           {filteredListings.map((listing) => {
-            const isOwner = listing.ownerId === session.uid;
-            const canDelete = isOwner || session.isAdmin;
-            const photoCount = listing.photos.length || 1;
             const coverUrl = listing.photos[0] || listing.carPhotoUrl;
+            const itemCategoryMeta = getCategoryMeta(listing.category);
+            const ItemCategoryIcon = CATEGORY_ICONS[listing.category];
 
             return (
               <article
                 key={listing.id}
-                className="group flex flex-col overflow-hidden rounded-xl border border-white/[0.08] bg-[#16181D] transition-transform duration-200 hover:-translate-y-0.5 hover:border-white/[0.2]"
+                className="group min-w-0 overflow-hidden rounded-lg sm:rounded-xl border border-white/[0.08] bg-[#16181D] transition-transform duration-200 hover:-translate-y-0.5 hover:border-white/[0.2]"
               >
                 <button
                   type="button"
                   onClick={() => onSelectListing(listing)}
-                  className="flex flex-1 flex-col text-left cursor-pointer focus-visible:outline-none"
+                  aria-label={`Ver detalhes de ${listing.modelName}`}
+                  className="flex h-full w-full flex-col text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EE2B3B]"
                 >
-                  {/* Área ampla da foto sem recorte (object-contain) */}
-                  <div className="relative flex aspect-[16/10] w-full items-center justify-center overflow-hidden bg-[#090A0D] p-1.5">
+                  {/* Miniatura quadrada (aspect-square + object-cover) com badge discreto da categoria */}
+                  <div className="relative aspect-square w-full overflow-hidden bg-[#090A0D]">
                     <SafeImage
                       src={coverUrl}
                       alt={listing.modelName}
-                      className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-[1.02]"
+                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
                     />
+                    <div className="pointer-events-none absolute inset-x-0 top-0 h-10 bg-gradient-to-b from-black/55 to-transparent" />
+                    <span className="pointer-events-none absolute left-1.5 top-1.5 sm:left-2.5 sm:top-2.5 inline-flex items-center gap-1 rounded bg-[#0E0F12]/80 px-1.5 py-0.5 text-[10px] sm:text-[11px] font-medium text-[#E5E7EB] backdrop-blur-sm">
+                      <ItemCategoryIcon className="h-3 w-3 text-[#EE2B3B] shrink-0" />
+                      <span className="hidden sm:inline leading-none">
+                        {itemCategoryMeta.singularLabel}
+                      </span>
+                    </span>
                   </div>
 
-                  <div className="flex flex-1 flex-col justify-between p-3.5">
-                    <div>
-                      <h2 className="text-sm font-bold tracking-tight text-white line-clamp-1">
-                        {listing.modelName}
-                      </h2>
-                      <div className="mt-1 flex items-center gap-1.5 text-[11px] text-[#9CA3AF] min-w-0">
-                        <span className="truncate">
-                          {isOwner ? 'Seu anúncio' : listing.ownerName}
+                  {/* Informações compactas: Título curto (line-clamp-1) + Preço em destaque */}
+                  <div className="flex flex-1 flex-col justify-between p-2 sm:p-3 lg:p-3.5 min-w-0">
+                    <h2 className="text-[11px] sm:text-sm font-bold tracking-tight text-white line-clamp-1 leading-snug">
+                      {listing.modelName}
+                    </h2>
+
+                    <div className="mt-1 sm:mt-2 flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-0.5 sm:gap-1.5 min-w-0">
+                      {listing.priceKK !== null && (
+                        <span className="font-mono text-[11px] sm:text-sm font-bold text-[#FF4D5E] sm:text-white tabular-nums truncate">
+                          {formatPriceKK(listing.priceKK)}
                         </span>
-                        <span aria-hidden="true" className="text-white/20">
+                      )}
+                      {listing.priceKK !== null && listing.pricePX !== null && (
+                        <span
+                          aria-hidden="true"
+                          className="hidden sm:inline text-white/25 text-xs"
+                        >
                           ·
                         </span>
-                        <span className="shrink-0 text-[#8B92A5]">{listing.city}</span>
-                        {photoCount > 1 && (
-                          <>
-                            <span aria-hidden="true" className="text-white/20">
-                              ·
-                            </span>
-                            <span className="inline-flex items-center gap-1 shrink-0 tabular-nums text-[#8B92A5]">
-                              <Images className="h-3 w-3 shrink-0" />
-                              {photoCount}
-                            </span>
-                          </>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="mt-3 border-t border-white/[0.07] pt-2.5">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {listing.priceKK !== null && (
-                          <span className="rounded border border-[#EE2B3B]/35 bg-[#EE2B3B]/12 px-2 py-0.5 font-mono text-xs font-bold text-white tabular-nums">
-                            {formatPriceKK(listing.priceKK)}
-                          </span>
-                        )}
-                        {listing.pricePX !== null && (
-                          <span className="rounded border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 font-mono text-xs font-bold text-amber-300 tabular-nums">
-                            {formatPricePX(listing.pricePX)}
-                          </span>
-                        )}
-                      </div>
+                      )}
+                      {listing.pricePX !== null && (
+                        <span className="font-mono text-[10px] sm:text-xs font-bold text-amber-300 tabular-nums truncate">
+                          {formatPricePX(listing.pricePX)}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </button>
-
-                {(isOwner || canDelete) && (
-                  <div className="flex items-center justify-end gap-1.5 border-t border-white/[0.07] bg-[#12141A] px-3 py-2">
-                    {isOwner && (
-                      <button
-                        type="button"
-                        onClick={() => onEditListing(listing)}
-                        aria-label={`Editar ${listing.modelName}`}
-                        className="inline-flex h-7 items-center gap-1 rounded border border-white/[0.1] bg-[#1A1D24] px-2 text-[11px] font-semibold text-[#D1D5DB] transition-colors hover:text-white whitespace-nowrap cursor-pointer"
-                      >
-                        <Pencil className="h-3 w-3" />
-                        Editar
-                      </button>
-                    )}
-                    {canDelete && (
-                      <button
-                        type="button"
-                        disabled={deletingId === listing.id}
-                        onClick={() => setPendingDelete(listing)}
-                        aria-label={`Excluir ${listing.modelName}`}
-                        className="inline-flex h-7 items-center gap-1 rounded border border-[#EE2B3B]/35 bg-[#EE2B3B]/10 px-2 text-[11px] font-semibold text-[#FCA5A5] transition-colors hover:bg-[#EE2B3B]/20 disabled:opacity-50 whitespace-nowrap cursor-pointer"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                        {session.isAdmin && !isOwner ? 'Excluir (Admin)' : 'Excluir'}
-                      </button>
-                    )}
-                  </div>
-                )}
               </article>
             );
           })}
         </section>
       ) : (
-        /* Visualização Detalhada (Cards amplos com área grande de foto sem cortes) */
+        /* Visualização em Lista / Feed Vertical (arrastar para cima com foto inteira e detalhes) */
         <section
-          aria-label={`Vitrine de ${categoryMeta.label} detalhada`}
-          className="mt-7 grid gap-6 lg:grid-cols-2"
+          aria-label={`Vitrine de ${categoryMeta.label} em lista vertical`}
+          className="mt-6 mx-auto max-w-3xl space-y-5"
         >
           {filteredListings.map((listing) => {
             const isOwner = listing.ownerId === session.uid;
@@ -524,6 +508,7 @@ export function BuyVehiclesScreen({
             const remainingDays = getListingRemainingDays(listing);
             const photoCount = listing.photos.length || 1;
             const coverUrl = listing.photos[0] || listing.carPhotoUrl;
+            const itemCategoryMeta = getCategoryMeta(listing.category);
 
             return (
               <article
@@ -558,6 +543,10 @@ export function BuyVehiclesScreen({
                           ·
                         </span>
                         <span className="text-[#C4C9D4]">{listing.city}</span>
+                        <span aria-hidden="true" className="text-white/20">
+                          ·
+                        </span>
+                        <span>{itemCategoryMeta.label}</span>
                         {photoCount > 1 && (
                           <>
                             <span aria-hidden="true" className="text-white/20">
